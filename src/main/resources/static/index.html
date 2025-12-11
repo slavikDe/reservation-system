@@ -1,0 +1,392 @@
+import React, { useState, useEffect } from 'react';
+import { Check, ChevronDown, ChevronUp, RefreshCw } from 'lucide-react';
+
+const API_BASE = 'http://localhost:8080/api/study';
+
+export default function StudyTracker() {
+const [expandedPhase, setExpandedPhase] = useState(null);
+const [completedTopics, setCompletedTopics] = useState({});
+const [progress, setProgress] = useState({ totalTopics: 16, completedCount: 0, progressPercentage: 0 });
+const [loading, setLoading] = useState(false);
+const [error, setError] = useState(null);
+
+const phases = [
+{
+id: 1,
+name: 'Phase 1: Foundation Strengthening',
+duration: '2-3 weeks',
+color: 'bg-blue-100',
+topics: [
+{
+id: '1.1',
+name: 'Memory Management & Performance (B → A)',
+subtopics: ['GC basics', 'Memory leaks', 'Profiling tools'],
+resources: ['JavaBrains YouTube', 'Optimizing Java book'],
+practice: 'Run JVM programs with flags'
+},
+{
+id: '1.2',
+name: 'Exception Handling Deep Dive (I → A)',
+subtopics: ['Custom exceptions', 'Exception translation', 'Try-with-resources'],
+resources: ['Effective Java', 'Spring docs'],
+practice: 'Design custom exception hierarchy'
+}
+]
+},
+{
+id: 2,
+name: 'Phase 2: Design & Architecture',
+duration: '2-4 weeks',
+color: 'bg-purple-100',
+topics: [
+{
+id: '2.1',
+name: 'Design Patterns (B → A)',
+subtopics: ['Singleton', 'Factory', 'Builder', 'Observer', 'Strategy', 'Decorator'],
+resources: ['Gang of Four book', 'Refactoring.guru'],
+practice: 'Implement 2-3 patterns in code'
+},
+{
+id: '2.2',
+name: 'SOLID Principles (I → A)',
+subtopics: ['SRP', 'OCP', 'LSP', 'ISP', 'DIP'],
+resources: ['Clean Architecture book', 'Clean Code book'],
+practice: 'Refactor past code using SOLID'
+},
+{
+id: '2.3',
+name: 'Architectural Patterns (I → A)',
+subtopics: ['Layered Architecture', 'Service Layer', 'Repository Pattern', 'Dependency Injection'],
+resources: ['Clean Architecture', 'Building Microservices'],
+practice: 'Design 3-4 layer architecture'
+}
+]
+},
+{
+id: 3,
+name: 'Phase 3: Spring Framework',
+duration: '3-4 weeks',
+color: 'bg-green-100',
+topics: [
+{
+id: '3.1',
+name: 'Spring Core Basics',
+subtopics: ['IoC Container', 'Dependency Injection', 'Bean lifecycle', 'Bean scopes'],
+resources: ['Spring.io guides', 'Spring in Action book'],
+practice: 'Create Spring app with multiple beans'
+},
+{
+id: '3.2',
+name: 'Spring Boot & REST APIs',
+subtopics: ['Auto-configuration', '@RestController', 'Validation', 'Error handling'],
+resources: ['Spring Boot docs', 'Spring in Action'],
+practice: 'Build complete CRUD REST API'
+},
+{
+id: '3.3',
+name: 'Spring Data & Database Integration',
+subtopics: ['Spring Data JPA', 'Entity mapping', 'Custom queries', 'Transactions'],
+resources: ['Spring in Action', 'Baeldung articles'],
+practice: 'Build data access layer with complex queries'
+}
+]
+},
+{
+id: 4,
+name: 'Phase 4: Advanced Backend Concepts',
+duration: '2-3 weeks',
+color: 'bg-orange-100',
+topics: [
+{
+id: '4.1',
+name: 'Testing (B → A)',
+subtopics: ['JUnit 5', 'Mockito', 'TDD', 'Integration testing'],
+resources: ['Baeldung tutorials', 'Growing OO Software book'],
+practice: 'Write tests for REST API'
+},
+{
+id: '4.2',
+name: 'Security (I → A)',
+subtopics: ['Authentication', 'JWT', 'Password hashing', 'Spring Security', 'OAuth 2.0'],
+resources: ['Spring Security docs', 'Baeldung articles'],
+practice: 'Implement auth in REST API'
+},
+{
+id: '4.3',
+name: 'Logging & Monitoring (B → A)',
+subtopics: ['SLF4J', 'Logback', 'Structured logging', 'Micrometer'],
+resources: ['Baeldung tutorials', 'Spring Boot Actuator docs'],
+practice: 'Add comprehensive logging'
+},
+{
+id: '4.4',
+name: 'Caching (B → A)',
+subtopics: ['@Cacheable', 'Redis', 'Cache invalidation', 'Cache-aside pattern'],
+resources: ['Spring Cache docs', 'Redis tutorials'],
+practice: 'Implement caching in REST API'
+},
+{
+id: '4.5',
+name: 'Message Queues & Async (I → A)',
+subtopics: ['Async communication', 'RabbitMQ', 'Kafka', 'Event-driven'],
+resources: ['Spring Kafka docs', 'Building Event-Driven Microservices'],
+practice: 'Implement async email or event publishing'
+}
+]
+},
+{
+id: 5,
+name: 'Phase 5: Interview Prep',
+duration: '1-2 weeks',
+color: 'bg-red-100',
+topics: [
+{
+id: '5.1',
+name: 'System Design Basics (I → A)',
+subtopics: ['URL shortener', 'Twitter-like system', 'Caching strategy', 'API design'],
+resources: ['System Design Primer', 'YouTube channels'],
+practice: 'Design 2-3 systems'
+},
+{
+id: '5.2',
+name: 'Behavioral & Communication',
+subtopics: ['Project explanation', 'STAR method', 'Asking questions'],
+resources: ['Interview prep guides'],
+practice: 'Mock interviews'
+},
+{
+id: '5.3',
+name: 'Coding Problems',
+subtopics: ['LeetCode Medium', 'Arrays, Trees, Hashmaps'],
+resources: ['LeetCode', 'HackerRank'],
+practice: 'Solve 20-30 problems'
+}
+]
+}
+];
+
+// Load progress from backend on mount
+useEffect(() => {
+loadProgress();
+loadAllTopics();
+}, []);
+
+const loadProgress = async () => {
+try {
+const response = await fetch(`${API_BASE}/progress`);
+if (response.ok) {
+const data = await response.json();
+setProgress(data);
+}
+} catch (err) {
+setError('Failed to load progress: ' + err.message);
+}
+};
+
+const loadAllTopics = async () => {
+try {
+const response = await fetch(`${API_BASE}/all-topics`);
+if (response.ok) {
+const data = await response.json();
+const topicMap = {};
+data.forEach(topic => {
+topicMap[topic.topicId] = topic.completed;
+});
+setCompletedTopics(topicMap);
+}
+} catch (err) {
+console.error('Failed to load topics:', err);
+}
+};
+
+const toggleTopic = async (topicId) => {
+const newState = !completedTopics[topicId];
+setLoading(true);
+setError(null);
+
+try {
+const response = await fetch(`${API_BASE}/toggle-topic`, {
+method: 'POST',
+headers: {
+'Content-Type': 'application/json',
+},
+body: JSON.stringify({
+topicId: topicId,
+completed: newState
+})
+});
+
+if (response.ok) {
+setCompletedTopics(prev => ({
+...prev,
+[topicId]: newState
+}));
+// Reload progress
+await loadProgress();
+} else {
+setError('Failed to update topic');
+}
+} catch (err) {
+setError('Error: ' + err.message);
+} finally {
+setLoading(false);
+}
+};
+
+const resetProgress = async () => {
+if (window.confirm('Are you sure you want to reset all progress? This cannot be undone.')) {
+setLoading(true);
+try {
+const response = await fetch(`${API_BASE}/reset`, {
+method: 'DELETE'
+});
+
+if (response.ok) {
+setCompletedTopics({});
+setProgress({ totalTopics: 16, completedCount: 0, progressPercentage: 0 });
+setError(null);
+}
+} catch (err) {
+setError('Failed to reset progress: ' + err.message);
+} finally {
+setLoading(false);
+}
+}
+};
+
+const togglePhase = (phaseId) => {
+setExpandedPhase(expandedPhase === phaseId ? null : phaseId);
+};
+
+return (
+<div className="min-h-screen bg-gradient-to-br from-slate-50 to-slate-100 p-6">
+    <div className="max-w-5xl mx-auto">
+        {/* Header */}
+        <div className="mb-8">
+            <h1 className="text-4xl font-bold text-slate-900 mb-2">Java Backend Developer Study Plan</h1>
+            <p className="text-slate-600 mb-4">Track your progress through all 5 phases (synced with database)</p>
+
+            {error && (
+            <div className="mb-4 p-4 bg-red-200 text-red-800 rounded-lg">
+                {error}
+            </div>
+            )}
+
+            {/* Progress Bar */}
+            <div className="w-full bg-slate-300 rounded-full h-3">
+                <div
+                        className="bg-gradient-to-r from-blue-500 to-purple-500 h-3 rounded-full transition-all duration-300"
+                        style={{width: `${progress.progressPercentage}%`}}
+                ></div>
+            </div>
+            <p className="text-sm text-slate-600 mt-2">
+                {progress.completedCount}/{progress.totalTopics} Complete ({progress.progressPercentage}%)
+            </p>
+        </div>
+
+        {/* Phases */}
+        <div className="space-y-4">
+            {phases.map(phase => (
+            <div key={phase.id} className={`${phase.color} rounded-lg shadow-md overflow-hidden`}>
+                {/* Phase Header */}
+                <button
+                        onClick={() => togglePhase(phase.id)}
+                className="w-full p-6 flex items-center justify-between hover:opacity-80 transition-opacity"
+                >
+                <div className="text-left">
+                    <h2 className="text-xl font-bold text-slate-900">{phase.name}</h2>
+                    <p className="text-sm text-slate-700">{phase.duration}</p>
+                </div>
+                {expandedPhase === phase.id ?
+                <ChevronUp size={24} className="text-slate-700" /> :
+                <ChevronDown size={24} className="text-slate-700" />
+                }
+                </button>
+
+                {/* Phase Topics */}
+                {expandedPhase === phase.id && (
+                <div className="border-t border-current border-opacity-20 px-6 py-4 space-y-4">
+                    {phase.topics.map(topic => (
+                    <div key={topic.id} className="bg-white bg-opacity-60 rounded-lg p-4">
+                        {/* Topic Checkbox */}
+                        <button
+                                onClick={() => toggleTopic(topic.id)}
+                        disabled={loading}
+                        className="w-full flex items-start gap-3 mb-3 group disabled:opacity-50"
+                        >
+                        <div className={`flex-shrink-0 w-6 h-6 rounded border-2 flex items-center justify-center transition-all ${
+                             completedTopics[topic.id]
+                             ? 'bg-green-500 border-green-500'
+                        : 'border-slate-400 group-hover:border-slate-600'
+                        }`}>
+                        {completedTopics[topic.id] && <Check size={16} className="text-white" />}
+                    </div>
+                    <div className="text-left flex-1">
+                        <h3 className={`font-semibold text-slate-900 ${completedTopics[topic.id] ? 'line-through text-slate-500' : ''}`}>
+                        {topic.name}
+                        </h3>
+                    </div>
+                    </button>
+
+                    {/* Subtopics */}
+                    <div className="ml-9 mb-3">
+                        <p className="text-sm font-medium text-slate-700 mb-1">Topics to cover:</p>
+                        <div className="flex flex-wrap gap-2">
+                            {topic.subtopics.map((subtopic, idx) => (
+                            <span key={idx} className="text-xs bg-white bg-opacity-80 text-slate-700 px-2 py-1 rounded">
+                              {subtopic}
+                            </span>
+                            ))}
+                        </div>
+                    </div>
+
+                    {/* Resources */}
+                    <div className="ml-9 mb-3">
+                        <p className="text-sm font-medium text-slate-700 mb-1">Resources:</p>
+                        <ul className="text-xs text-slate-700 space-y-1">
+                            {topic.resources.map((resource, idx) => (
+                            <li key={idx}>• {resource}</li>
+                            ))}
+                        </ul>
+                    </div>
+
+                    {/* Practice */}
+                    <div className="ml-9">
+                        <p className="text-sm font-medium text-slate-700 mb-1">Practice:</p>
+                        <p className="text-xs text-slate-700">{topic.practice}</p>
+                    </div>
+                </div>
+                ))}
+            </div>
+            )}
+        </div>
+        ))}
+    </div>
+
+    {/* Summary */}
+    <div className="mt-8 bg-slate-800 text-white rounded-lg p-6">
+        <div className="flex justify-between items-start mb-4">
+            <div>
+                <h3 className="text-lg font-bold">Study Tips</h3>
+            </div>
+            <button
+                    onClick={resetProgress}
+                    disabled={loading}
+                    className="flex items-center gap-2 px-4 py-2 bg-red-600 hover:bg-red-700 rounded disabled:opacity-50 transition-colors"
+            >
+                <RefreshCw size={16} />
+                Reset Progress
+            </button>
+        </div>
+        <ul className="space-y-2 text-sm">
+            <li>✓ Spend 2-2.5 hours daily: 30-45 min reading, 45-60 min coding, 15-30 min review</li>
+            <li>✓ Build projects as you learn - that's where real understanding happens</li>
+            <li>✓ Check off topics as you complete them to stay motivated</li>
+            <li>✓ Focus on depth, not breadth - understand WHY, not just HOW</li>
+            <li>✓ Review key interview topics regularly throughout all phases</li>
+        </ul>
+    </div>
+</div>
+</div>
+);
+}

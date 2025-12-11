@@ -1,150 +1,135 @@
 package com.example.reservation;
 
+import jakarta.persistence.EntityNotFoundException;
+import jakarta.persistence.Transient;
+import jakarta.transaction.Transactional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
-import tools.jackson.databind.cfg.MapperBuilder;
-import java.util.HashMap;
+
 import java.util.List;
-import java.util.NoSuchElementException;
-import java.util.concurrent.atomic.AtomicLong;
 
 @Service
 public class ReservationService {
 
-    private HashMap<Long, Reservation> reservationsMap;
-    private final AtomicLong idCounter;
+    private final ReservationRepository repository;
 
-    ReservationService(MapperBuilder mapperBuilder) {
-        reservationsMap = new HashMap<>();
-        idCounter = new AtomicLong();
+    private static final Logger log = LoggerFactory.getLogger(ReservationService.class);
+
+    ReservationService(ReservationRepository reservationRepository) {
+        this.repository = reservationRepository;
     }
 
     public Reservation getReservationById(Long id) {
-        return reservationsMap.get(id);
+        ReservationEntity reservationEntity = repository.findById(id)
+                .orElseThrow(() -> new EntityNotFoundException("Not found reservation by id " + id));
+        return extractReservation(reservationEntity);
     }
 
     public List<Reservation> findAllReservations() {
-        return reservationsMap.values().stream().toList();
+        return repository.findAll().stream()
+                .map(this::extractReservation)
+                .toList();
     }
 
     public Reservation createReservation(Reservation reservation) {
-        if (reservation._id() != null) {
-            throw new NoSuchElementException("Reservation with that id " + reservation._id() + " already exists");
+        if (reservation.id() != null) {
+            throw new IllegalStateException("New reservation should be without id, but get " + reservation.id());
         }
-        if (reservation.status() != ReservationStatus.PENDING)
-            throw new IllegalArgumentException("New reservation cant have status " + ReservationStatus.PENDING);
+        if (reservation.status() != null)
+            throw new IllegalArgumentException("Status should be empty");
 
-        var createdReservation = new Reservation(
-                idCounter.getAndIncrement(),
+        var entityToSave = new ReservationEntity(
+                null,
                 reservation.userId(),
                 reservation.roomId(),
                 reservation.startTime(),
                 reservation.endTime(),
                 ReservationStatus.PENDING
         );
-        reservationsMap.put(createdReservation._id(), createdReservation);
-        return createdReservation;
+
+        var savedEntity = repository.save(entityToSave);
+        return extractReservation(savedEntity);
     }
 
     public Reservation updateReservation(Long id, Reservation reservationToUpdate) {
-        if (!reservationsMap.containsKey(id)) {
-            throw new NoSuchElementException("Reservation with id " + id + " does not exist");
+        var reservationEntity = repository.findById(id)
+                .orElseThrow(() -> new EntityNotFoundException("Not found reservation with id " + id));
+
+        if(reservationEntity.getStatus() != ReservationStatus.PENDING) {
+            throw new IllegalStateException("Cannot modify reservation: status=" + reservationEntity.getStatus());
         }
-        var reservation = reservationsMap.get(id);
-        var updatedReservation = new Reservation(
-                reservation._id(),
+
+        var reservationToSave = new ReservationEntity(
+                reservationEntity.getId(),
                 reservationToUpdate.userId(),
                 reservationToUpdate.roomId(),
                 reservationToUpdate.startTime(),
                 reservationToUpdate.endTime(),
-                reservationToUpdate.status()
+                ReservationStatus.PENDING
         );
-        reservationsMap.put(reservation._id(), updatedReservation);
-        return updatedReservation;
+
+        var saved = repository.save(reservationToSave);
+        return extractReservation(saved);
     }
 
-    public void deleteReservation(Long id) {
-        if (!reservationsMap.containsKey(id)) {
-            throw new NoSuchElementException("Reservation with id " + id + " does not exist");
+    @Transactional
+    public void cancelReservation(Long id) {
+        if (!repository.existsById(id)) {
+            throw new EntityNotFoundException("Not found reservation with id " + id);
         }
-        reservationsMap.remove(id);
+        repository.setStatus(id, ReservationStatus.CANCELLED);
+        log.info("Successfully canceled reservation: id={}", id);
     }
 
     public Reservation approveReservation(Long id) {
-        if (!reservationsMap.containsKey(id)) {
-            throw new NoSuchElementException("Reservation with id " + id + " does not exist");
+        var reservationEntity = repository.findById(id)
+                .orElseThrow(() -> new EntityNotFoundException("Not found reservation with id " + id));
+
+        if (reservationEntity.getStatus() != ReservationStatus.PENDING) {
+            throw new IllegalStateException("Cannot approve reservation: status " + reservationEntity.getStatus());
         }
-        var reservation = reservationsMap.get(id);
-        if (reservation.status() != ReservationStatus.PENDING) {
-            throw new IllegalStateException("Cannot approve reservation: status " + reservation.status());
-        }
-        if (isReservationConflict(reservation)) {
+
+        var isConflict = isReservationConflict(reservationEntity);
+
+        if (isConflict){
             throw new IllegalStateException("Cannot approve reservation because of conflict");
         }
-        var approvedReservation = new Reservation(
-                reservation._id(),
-                reservation.userId(),
-                reservation.roomId(),
-                reservation.startTime(),
-                reservation.endTime(),
-                ReservationStatus.PENDING
-        );
-        reservationsMap.put(reservation._id(), approvedReservation);
-        return approvedReservation;
+
+        reservationEntity.setStatus(ReservationStatus.APPROVED);
+        repository.save(reservationEntity);
+        return extractReservation(reservationEntity);
     }
 
-    private boolean isReservationConflict(Reservation reservationToVerify) {
-        for (Reservation existingReserve : reservationsMap.values()) {
-            if(reservationToVerify._id().equals(existingReserve._id())) {
+    private boolean isReservationConflict(ReservationEntity reservationToVerify) {
+        List<ReservationEntity> allReservations = repository.findAll();
+        for (ReservationEntity existingReserve : allReservations) {
+            if(reservationToVerify.getId().equals(existingReserve.getId())) {
                 continue;
             }
-            if(!reservationToVerify.roomId().equals(existingReserve.roomId())) {
+            if(!reservationToVerify.getRoomId().equals(existingReserve.getRoomId())) {
                 continue;
             }
-            if(!existingReserve.status().equals(ReservationStatus.APPROVED)) {
+            if(!existingReserve.getStatus().equals(ReservationStatus.APPROVED)) {
                 continue;
             }
-            if(reservationToVerify.startTime().isBefore(existingReserve.endTime())
-                && existingReserve.startTime().isBefore(reservationToVerify.endTime())) {
+            if(reservationToVerify.getStartTime().isBefore(existingReserve.getEndTime())
+                && existingReserve.getStartTime().isBefore(reservationToVerify.getEndTime())) {
                 return true;
             }
         }
         return false;
     }
 
-
+    private Reservation extractReservation(ReservationEntity entity) {
+        return new Reservation(
+                entity.getId(),
+                entity.getUserId(),
+                entity.getRoomId(),
+                entity.getStartTime(),
+                entity.getEndTime(),
+                entity.getStatus()
+        );
+    }
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 

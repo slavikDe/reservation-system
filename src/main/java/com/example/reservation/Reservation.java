@@ -1,12 +1,23 @@
 package com.example.reservation;
 
+import jakarta.validation.constraints.FutureOrPresent;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Null;
+
 import java.time.LocalDate;
 
 public record Reservation(
-        Long _id,
+        @Null
+        Long id,
+        @NotNull
         Long userId,
+        @NotNull
         Long roomId,
+        @FutureOrPresent
+        @NotNull
         LocalDate startTime,
+        @NotNull
+        @FutureOrPresent
         LocalDate endTime,
         ReservationStatus status
 ) {
